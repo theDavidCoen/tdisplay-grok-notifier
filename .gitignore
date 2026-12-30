@@ -1,0 +1,17 @@
+.pio/
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+*.pyo
+*.elf
+*.map
+.DS_Store
+Thumbs.db
+src/fonts/_ttf/
+tools/fonts/_ttf/
+compile_commands.json
+.env
+.env.*
+secrets.h
+*.code-workspace

@@ -1,0 +1,36 @@
+#pragma once
+
+#include <Arduino.h>
+
+#include "agent_state.h"
+#include "api_client.h"
+
+enum UiMode {
+  MODE_BOOT = 0,
+  MODE_PORTAL,
+  MODE_CONNECTING,
+  MODE_NO_WIFI,
+  MODE_BAD_KEY,
+  MODE_UNREACHABLE,
+  MODE_LIVE
+};
+
+struct UiModel {
+  UiMode mode;
+  ApiSnapshot snap;
+  int focusIndex;     // -1 idle, otherwise agent index
+  int overviewSel;
+  bool overview;
+  bool dimmed;
+  char portalAp[32];
+  char portalHint[64];
+  char statusLine[48];
+  char statusDetail[64];
+  char clockHm[8];
+  char dateLine[20];
+  int resetCountdown;
+};
+
+void uiBegin();
+void uiSetBrightness(uint8_t v);
+void uiRender(const UiModel &m, float tSec);
