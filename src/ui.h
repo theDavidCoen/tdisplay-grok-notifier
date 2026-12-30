@@ -16,12 +16,6 @@ enum UiMode {
   MODE_LIVE
 };
 
-enum UiReaction {
-  REACT_NONE = 0,
-  REACT_WINK,
-  REACT_HOP
-};
-
 struct UiModel {
   UiMode mode;
   ApiSnapshot snap;
@@ -42,8 +36,6 @@ struct UiModel {
   bool multi;
   float multiT;
   float bootT;
-  UiReaction reaction;
-  float reactionT;
 };
 
 void uiBegin();

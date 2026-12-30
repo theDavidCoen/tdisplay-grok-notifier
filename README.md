@@ -46,7 +46,6 @@ Pin map and panel offsets (`offset_x = 35`, colour inversion on) follow LilyGO T
 - Overview list of agents, plus a detail screen with name, repository, and elapsed time
 - Status screens for no Wi-Fi, invalid API key (401/403), API unreachable, and HTTP 429
 - Night mode from 23:00 to 07:00 Europe/Rome
-- Short button reactions: wink on A, startled hop on B
 - First-boot captive portal for Wi-Fi, API key, and an optional API base URL
 - Up to 3 saved Wi-Fi networks, joined by strongest 2.4 GHz RSSI
 - USB serial setup at 115200 when the portal is inconvenient
@@ -70,7 +69,6 @@ The display stays on the last good agent state when a single detail or run reque
 | Rate limited | HTTP 429, or the Retry-After wait that follows it | ![Rate limited](docs/15-rate-limited.gif) |
 | Invalid API key | HTTP 401 or 403, or no key saved | ![Invalid API key](docs/16-invalid-key.gif) |
 | Night mode | 23:00 to 07:00 Europe/Rome, while idle | ![Night mode](docs/17-night.gif) |
-| Button reactions | Short press of A or B, before the navigation action | ![Button reactions](docs/18-button-reaction.gif) |
 
 Resting idle replaces the earlier idle clock. The avatar sits in the center, dim, with a breathing glow and floating sleep marks.
 
@@ -88,14 +86,12 @@ Invalid API key shows the avatar holding a padlock, `Invalid API key`, and `Reco
 
 Night mode uses Europe/Rome local time after NTP sync. While no agent is active, the panel shows a very dim sleeping avatar with a nightcap, no text, and a lower backlight. A button press or a state change wakes the display for 45 seconds. Active agents still use the normal screens, with a dimmer backlight. Holding B still toggles the manual dim level.
 
-A short press of A plays a wink, then runs the usual next-agent or overview action. A short press of B plays a startled hop, then opens or leaves the overview.
-
 ## Buttons
 
 | Input | Action |
 | --- | --- |
-| A (GPIO0) short | Wink, then next agent. After the last agent, open overview. In overview, move the selection. From the multiple-agents screen, open the first active agent. |
-| B (GPIO14) short | Startled hop, then open overview from a detail or multi-agent screen. In overview, open the selected agent. |
+| A (GPIO0) short | Next agent, immediately. After the last agent, open overview. In overview, move the selection. From the multiple-agents screen, open the first active agent. |
+| B (GPIO14) short | Open overview from a detail or multi-agent screen, immediately. In overview, open the selected agent. |
 | B long (about 0.8 s) | Dim or wake the backlight |
 | A+B held 3 s | Clear saved settings and restart into setup. The screen counts down while both buttons are held. |
 | A held 8 s | Same config reset, using only the BOOT button. The screen counts down after 2 s. |

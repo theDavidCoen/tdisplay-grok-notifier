@@ -42,10 +42,6 @@ static uint32_t gMultiAt = 0;
 static bool gWasMulti = false;
 static int gPrevActive = -1;
 static UiMode gPrevMode = MODE_BOOT;
-static UiReaction gReact = REACT_NONE;
-static uint32_t gReactStart = 0;
-static uint32_t gReactUntil = 0;
-static int gPendingNav = 0;  // 1 = A, 2 = B
 static uint8_t gBrightness = 180;
 
 static AppPhase gPhase = PHASE_PORTAL;
@@ -149,23 +145,6 @@ static void navigateB() {
     gOverview = true;
     gOverviewSel = gFocus >= 0 ? gFocus : 0;
   }
-}
-
-static void startReaction(UiReaction reaction, int nav) {
-  wakeNight();
-  gReact = reaction;
-  gReactStart = millis();
-  gReactUntil = millis() + (reaction == REACT_HOP ? 1300 : 1200);
-  gPendingNav = nav;
-}
-
-static void finishReactionIfDue() {
-  if (!gPendingNav) return;
-  if ((int32_t)(millis() - gReactUntil) < 0) return;
-  if (gPendingNav == 1) navigateA();
-  else if (gPendingNav == 2) navigateB();
-  gPendingNav = 0;
-  gReact = REACT_NONE;
 }
 
 static void applyFocus(const ApiSnapshot &snap) {
@@ -545,12 +524,15 @@ static void handleButtons() {
     return;
   }
   if (gPhase != PHASE_RUN) return;
-  if (gPendingNav) return;
 
   if (ev == BTN_A_SHORT) {
-    startReaction(REACT_WINK, 1);
+    wakeNight();
+    navigateA();
+    gLastFrame = 0;
   } else if (ev == BTN_B_SHORT) {
-    startReaction(REACT_HOP, 2);
+    wakeNight();
+    navigateB();
+    gLastFrame = 0;
   }
 }
 
@@ -600,7 +582,6 @@ void loop() {
   announceSerialIfNeeded();
   handleSerial();
   handleButtons();
-  finishReactionIfDue();
 
   if (gPhase == PHASE_PORTAL) {
     gUi.mode = MODE_PORTAL;
@@ -710,14 +691,6 @@ void loop() {
   gUi.nightIdle = night && !woken && gUi.mode == MODE_LIVE && !gOverview && active == 0 &&
                   (gFocus < 0 || gUi.snap.count == 0);
   applyBrightness(night, gUi.nightIdle);
-
-  if (gReact != REACT_NONE && gPendingNav) {
-    gUi.reaction = gReact;
-    gUi.reactionT = (millis() - gReactStart) / 1000.f;
-  } else {
-    gUi.reaction = REACT_NONE;
-    gUi.reactionT = 0;
-  }
 
   gUi.focusIndex = gFocus;
   gUi.overview = gOverview;

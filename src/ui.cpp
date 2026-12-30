@@ -1128,63 +1128,6 @@ static void drawNight(float t) {
   canvas.fillCircle((int)(cx + 58 + sway), (int)(cy - 23), 5, C(78, 73, 116));
 }
 
-static void drawReaction(const UiModel &m) {
-  uint16_t accent = C(0xB8, 0xC4, 0xDA);
-  float t = m.reactionT;
-  float cx = 160, cy = 84;
-  float sx = 1, sy = 1;
-  bool wink = m.reaction == REACT_WINK;
-  bool hop = m.reaction == REACT_HOP;
-  float winkAmt = wink ? windowf(t, 0.05f, 0.20f, 0.85f, 1.15f) : 0;
-  float startled = hop ? windowf(t, 0.12f, 0.22f, 0.85f, 1.20f) : 0;
-
-  if (hop && t < 0.20f) {
-    float q = sinf(3.14159265f * t / 0.20f);
-    sx += 0.10f * q;
-    sy -= 0.12f * q;
-    cy += 4.f * q;
-  } else if (hop && t < 0.90f) {
-    float q = (t - 0.20f) / 0.70f;
-    cy -= 20.f * sinf(3.14159265f * q);
-    sy += 0.09f * sinf(3.14159265f * q);
-    sx -= 0.05f * sinf(3.14159265f * q);
-  } else if (hop && t < 1.30f) {
-    float q = sinf(3.14159265f * (t - 0.90f) / 0.40f);
-    sx += 0.12f * q;
-    sy -= 0.12f * q;
-    cy += 5.f * q;
-  }
-  cx += 3.f * winkAmt;
-  if (startled > 0.1f) accent = mix(accent, accent565(accentFor(UI_WAITING)), startled);
-
-  float shadow = clampf(1.f + (cy - 84.f) / 30.f, 0.55f, 1.1f);
-  canvas.fillEllipse(160, 141, (int)(30 * shadow), 3, C(25, 26, 30));
-  softGlow(cx, cy, 44, accent, 32);
-  drawAvatar(cx, cy, 48, accent, sx, sy);
-
-  if (wink) {
-    drawEye(cx - 16, cy - 3, 13, 29, colWhite, 10, 0, -1);
-    if (winkAmt > 0.55f) {
-      drawCurve(cx, cy, 16, 0, 22, -10, colWhite, 5);
-    } else {
-      drawEye(cx + 16, cy - 3, 13, 29 * (1.f - winkAmt), colWhite, 10, 0, 1);
-    }
-    drawCurve(cx, cy, 0, 23, 20, 7, accent, 3.2f);
-    sparkle(226, 48, 7.f * winkAmt, colWhite);
-    sparkle(239, 64, 3.5f * winkAmt, accent);
-  } else if (hop) {
-    for (int side = -1; side <= 1; side += 2) {
-      canvas.fillCircle((int)(cx + side * 16), (int)(cy - 5), 10, colWhite);
-      canvas.fillCircle((int)(cx + side * 16), (int)(cy - 5), 4, C(20, 21, 24));
-    }
-    canvas.fillEllipse((int)cx, (int)(cy + 20), 5, 7, accent);
-    for (int side = -1; side <= 1; side += 2) {
-      canvas.drawWideLine(cx + side * 59, cy - 26, cx + side * 69, cy - 34, 1.2f, accent);
-      canvas.drawWideLine(cx + side * 63, cy - 9, cx + side * 75, cy - 10, 1.2f, accent);
-    }
-  }
-}
-
 void uiBegin() {
   pinMode(PIN_POWER_ON, OUTPUT);
   digitalWrite(PIN_POWER_ON, HIGH);
@@ -1216,9 +1159,7 @@ void uiSetBrightness(uint8_t v) { lcd.setBrightness(v); }
 void uiRender(const UiModel &m, float tSec) {
   canvas.fillSprite(colBg);
 
-  if (m.reaction != REACT_NONE) {
-    drawReaction(m);
-  } else switch (m.mode) {
+  switch (m.mode) {
     case MODE_BOOT:
       drawBoot(m.bootT);
       break;
