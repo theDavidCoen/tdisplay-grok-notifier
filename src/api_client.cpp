@@ -7,6 +7,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "log.h"
+
 static DeviceConfig gCfg;
 static WiFiClientSecure gTls;
 static WiFiClient gPlain;
@@ -92,6 +94,7 @@ static int httpGet(const String &url, String &body, uint32_t *retryAfter) {
       *retryAfter = ra.length() ? (uint32_t)ra.toInt() : 0;
     }
   }
+  logf("HTTP %d %s", code, url.c_str());
   http.end();
   // Wipe the Authorization copy from RAM as best-effort.
   for (size_t i = 0; i < auth.length(); ++i) auth.setCharAt(i, 'x');

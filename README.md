@@ -34,7 +34,8 @@ The UI follows the approved 320×170 contact sheet: dark background, Space Grote
 | **A** (GPIO0) short | Next agent; after the last agent, open overview. In overview, move the selection. |
 | **B** (GPIO14) short | On a detail screen, open overview. In overview, open the selected agent. |
 | **B** long (~0.8 s) | Dim or wake the backlight |
-| **A+B** held 5 s at boot, or ~1.2 s while running | Clear saved API key / portal settings and restart into setup |
+| **A+B** held 3 s | Clear saved settings and restart into setup. The screen counts down while both buttons are held. |
+| **A** held 8 s | Same config reset, using only the BOOT button. The screen counts down after 2 s. |
 
 Auto-focus: a run that just **finished** or **errored** is shown for about 25 seconds, then the display returns to the newest active agent, or to idle.
 
@@ -62,7 +63,39 @@ On first boot, or after a config reset, the display starts a Wi-Fi access point 
 
 Credentials and the API key are stored in NVS (`Preferences`). They are never compiled into the firmware and the key is not printed on serial.
 
+If Wi-Fi fails after a save, the board retries, shows the SSID and retry count, then returns to the setup portal after three failures.
+
 TLS uses the ESP-IDF certificate bundle (`WiFiClientSecure::setCACertBundle`). HTTP is allowed only when the configured base URL starts with `http://` (for the local mock).
+
+## USB serial setup
+
+The same settings can be written from a PC over the USB-Serial/JTAG port at **115200**. Commands are one line each. Every command replies with `OK ...` or `ERR ...`.
+
+Open the port, for example:
+
+```bash
+pio device monitor -b 115200
+```
+
+or `screen /dev/ttyACM0 115200`. Type a command and press Enter.
+
+| Command | Effect |
+| --- | --- |
+| `set-wifi <ssid><TAB><password>` | Save Wi-Fi. SSID and password are separated by a **tab**, so an SSID may contain spaces. Example: `set-wifi Home LAN` then Tab then the password. An empty password is allowed for an open network: `set-wifi OpenNet` then Tab. |
+| `set-key <key>` | Save the API key. Keys up to 512 characters are accepted. The reply reports only the length. |
+| `set-url <base_url>` | Optional. Save the API base URL. Omit the URL, or send `set-url` alone, to restore `https://api.cursor.com`. |
+| `show-config` | Print the SSID, whether a key is set, and the API base URL. The key and Wi-Fi password are never printed. |
+| `reset-config` | Clear NVS and reboot into setup. |
+| `reboot` | Restart the board. |
+| `help` | List the commands. |
+
+Values are stored in the same NVS keys the captive portal uses. After `set-wifi`, the board tries to join that network. `show-config` looks like:
+
+```text
+OK ssid=Home LAN key=set url=https://api.cursor.com
+```
+
+Serial logs report boot, Wi-Fi state, and HTTP status codes. They never include the API key or the Wi-Fi password.
 
 ## Build
 
@@ -74,7 +107,7 @@ pio run
 
 The default environment is `lilygo-t-display-s3` (16 MB flash, OPI PSRAM, USB CDC on boot).
 
-Host tests for the state-mapping logic:
+Host tests for the state-mapping logic and the serial command parser:
 
 ```bash
 ./tools/run_host_tests.sh
@@ -140,7 +173,7 @@ pio device monitor
 python3 tools/mock_api.py --host 0.0.0.0 --port 8787
 ```
 
-In the captive portal, set **API base URL** to `http://<your-pc-lan-ip>:8787`. Any non-empty key works; the key `bad` returns 401 so you can check the invalid-key screen.
+In the captive portal, or with `set-url`, set the API base URL to `http://<your-pc-lan-ip>:8787`. Any non-empty key works; the key `bad` returns 401 so you can check the invalid-key screen.
 
 The mock implements `GET /v1/me`, `GET /v1/agents`, `GET /v1/agents/{id}`, and `GET /v1/agents/{id}/runs/{runId}` with the field names from the public v1 docs (`items`, `latestRunId`, run `status`, `durationMs`, `repos[].url`, `git.branches[].repoUrl`).
 
@@ -159,4 +192,4 @@ test/                   Host unit tests
 
 ## Unverified on hardware
 
-This tree is built in CI/cloud without the physical T-Display-S3 attached. Display rotation, colour order, button polarity, and captive-portal join should be confirmed on the device. If the image is upside down, change `LCD_ROTATION` in `src/pins.h` from `1` to `3`.
+This tree is built in CI/cloud without the physical T-Display-S3 attached. Display rotation, colour order, button polarity, captive-portal join, A+B reset, and USB serial provisioning should be confirmed on the device. If the image is upside down, change `LCD_ROTATION` in `src/pins.h` from `1` to `3`. Holding BOOT (GPIO0) across a hardware reset still enters the ROM download mode, so clear settings with A+B while the firmware is running, or with `reset-config` on serial.

@@ -24,8 +24,11 @@ struct UiModel {
   bool dimmed;
   char portalAp[32];
   char portalHint[64];
+  char statusLine[48];
+  char statusDetail[64];
   char clockHm[8];
   char dateLine[20];
+  int resetCountdown;
 };
 
 void uiBegin();

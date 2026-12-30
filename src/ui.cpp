@@ -522,21 +522,29 @@ void uiRender(const UiModel &m, float tSec) {
       drawMessage("BOOT", "Starting", "Grok Build notifier", accentFor(UI_IDLE));
       break;
     case MODE_PORTAL:
-      drawMessage("SETUP", m.portalAp, m.portalHint, accentFor(UI_CREATING));
+      drawMessage("SETUP", m.portalAp, m.portalHint[0] ? m.portalHint : "Join AP or use USB serial",
+                  accentFor(UI_CREATING));
       useFont(SpaceGrotesk12w500);
-      textC(160, 128, "Join the AP, open 192.168.4.1", colGrey);
+      textC(160, 128, "192.168.4.1   or   serial 115200", colGrey);
       break;
     case MODE_CONNECTING:
-      drawMessage("WIFI", "Connecting", "Joining saved network", accentFor(UI_CREATING));
+      drawMessage("WIFI", m.statusLine[0] ? m.statusLine : "Connecting",
+                  m.statusDetail[0] ? m.statusDetail : "Joining saved network",
+                  accentFor(UI_CREATING));
       break;
     case MODE_NO_WIFI:
-      drawMessage("NO WI-FI", "No Wi-Fi", "Check the router or hold A+B", accentFor(UI_ERROR));
+      drawMessage("NO WI-FI", m.statusLine[0] ? m.statusLine : "No Wi-Fi",
+                  m.statusDetail[0] ? m.statusDetail : "Retrying, then setup portal",
+                  accentFor(UI_ERROR));
       break;
     case MODE_BAD_KEY:
-      drawMessage("API KEY", "Invalid key", "401/403 — reconfigure A+B", accentFor(UI_ERROR));
+      drawMessage("API KEY", m.statusLine[0] ? m.statusLine : "Invalid key",
+                  m.statusDetail[0] ? m.statusDetail : "Hold A+B or serial set-key",
+                  accentFor(UI_ERROR));
       break;
     case MODE_UNREACHABLE:
-      drawMessage("OFFLINE", "API unreachable", "Retrying shortly", accentFor(UI_WAITING));
+      drawMessage("OFFLINE", "API unreachable",
+                  m.statusDetail[0] ? m.statusDetail : "Retrying shortly", accentFor(UI_WAITING));
       break;
     case MODE_LIVE:
       if (m.overview) {
@@ -547,6 +555,17 @@ void uiRender(const UiModel &m, float tSec) {
         drawDetail(m, tSec);
       }
       break;
+  }
+
+  if (m.resetCountdown > 0) {
+    canvas.fillRoundRect(40, 58, 240, 54, 8, C(18, 19, 22));
+    canvas.drawRoundRect(40, 58, 240, 54, 8, C(255, 92, 98));
+    useFont(SpaceGrotesk14w600);
+    textC(160, 74, "Reset config", colWhite);
+    useFont(SpaceGrotesk13w500);
+    char cd[24];
+    snprintf(cd, sizeof(cd), "Keep holding  %d", m.resetCountdown);
+    textC(160, 96, cd, C(255, 92, 98));
   }
 
   canvas.pushSprite(0, 0);
