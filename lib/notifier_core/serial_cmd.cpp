@@ -72,12 +72,23 @@ void serialParseLine(const char *line, SerialParsed *out) {
     out->cmd = CMD_HELP;
     return;
   }
-  if (startsWithCmd(raw, "set-wifi", &rest)) {
-    out->cmd = CMD_SET_WIFI;
+  if (startsWithCmd(raw, "del-wifi", &rest)) {
+    out->cmd = CMD_DEL_WIFI;
+    serialTrimCopy(rest, out->arg1, sizeof(out->arg1));
+    if (strcmp(out->arg1, "1") != 0 && strcmp(out->arg1, "2") != 0 && strcmp(out->arg1, "3") != 0) {
+      out->cmd = CMD_UNKNOWN;
+      strncpy(out->arg1, "del-wifi needs slot 1, 2, or 3", sizeof(out->arg1) - 1);
+    }
+    return;
+  }
+  if (startsWithCmd(raw, "set-wifi", &rest) || startsWithCmd(raw, "add-wifi", &rest)) {
+    bool add = strncmp(raw, "add-wifi", 8) == 0;
+    out->cmd = add ? CMD_ADD_WIFI : CMD_SET_WIFI;
     const char *tab = strchr(rest, '\t');
     if (!tab) {
       out->cmd = CMD_UNKNOWN;
-      strncpy(out->arg1, "set-wifi needs SSID<TAB>password", sizeof(out->arg1) - 1);
+      strncpy(out->arg1, add ? "add-wifi needs SSID<TAB>password" : "set-wifi needs SSID<TAB>password",
+              sizeof(out->arg1) - 1);
       return;
     }
     size_t ssidLen = (size_t)(tab - rest);

@@ -43,6 +43,21 @@ int main() {
   expect(strcmp(p.arg1, "OpenNet") == 0, "open ssid");
   expect(p.arg2[0] == 0, "empty password");
 
+  serialParseLine("add-wifi Office LAN\tother pass", &p);
+  expect(p.cmd == CMD_ADD_WIFI, "add-wifi cmd");
+  expect(strcmp(p.arg1, "Office LAN") == 0, "add-wifi ssid");
+  expect(strcmp(p.arg2, "other pass") == 0, "add-wifi password");
+
+  serialParseLine("add-wifi NoTab", &p);
+  expect(p.cmd == CMD_UNKNOWN, "add-wifi requires tab");
+
+  serialParseLine("del-wifi 2", &p);
+  expect(p.cmd == CMD_DEL_WIFI, "del-wifi cmd");
+  expect(strcmp(p.arg1, "2") == 0, "del-wifi slot");
+
+  serialParseLine("del-wifi 4", &p);
+  expect(p.cmd == CMD_UNKNOWN, "del-wifi rejects slot 4");
+
   char longKey[220];
   memset(longKey, 'a', 200);
   longKey[200] = 0;

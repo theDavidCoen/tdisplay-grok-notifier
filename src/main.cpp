@@ -324,34 +324,79 @@ static void stopStaClean() {
   delay(150);
 }
 
-static bool pickStrongest24(const char *ssid, int32_t *channel, uint8_t bssid[6], int *rssi) {
-  int n = WiFi.scanNetworks(false, true);
-  int best = -1;
-  int bestRssi = -127;
-  for (int i = 0; i < n; ++i) {
-    if (WiFi.SSID(i) != ssid) continue;
-    int ch = WiFi.channel(i);
-    if (ch < 1 || ch > 13) continue;  // ESP32-S3 is 2.4 GHz only
-    if (WiFi.RSSI(i) > bestRssi) {
-      bestRssi = WiFi.RSSI(i);
-      best = i;
-    }
-  }
-  if (best < 0) {
-    WiFi.scanDelete();
-    return false;
-  }
-  *channel = WiFi.channel(best);
-  *rssi = bestRssi;
-  const uint8_t *found = WiFi.BSSID(best);
-  if (found) memcpy(bssid, found, 6);
-  WiFi.scanDelete();
-  return found != nullptr;
+struct WifiCand {
+  int slot;
+  int32_t channel;
+  uint8_t bssid[6];
+  int rssi;
+  bool seen;
+};
+
+static WifiCand gCand[kWifiSlots];
+static int gCandCount = 0;
+static int gCandIdx = 0;
+
+static const char *candidateSsid() {
+  if (gCandIdx < 0 || gCandIdx >= gCandCount) return "";
+  return gCfg.wifiSsid[gCand[gCandIdx].slot].c_str();
 }
 
-static void startConnect() {
-  portalStop();
-  wifiEventsBegin();
+static void scanKnownNetworks() {
+  gCandCount = 0;
+  int bestRssi[kWifiSlots];
+  int bestScan[kWifiSlots];
+  for (int s = 0; s < kWifiSlots; ++s) {
+    bestRssi[s] = -127;
+    bestScan[s] = -1;
+  }
+
+  int n = WiFi.scanNetworks(false, true);
+  for (int i = 0; i < n; ++i) {
+    int ch = WiFi.channel(i);
+    if (ch < 1 || ch > 13) continue;  // ESP32-S3 is 2.4 GHz only
+    String seen = WiFi.SSID(i);
+    for (int s = 0; s < kWifiSlots; ++s) {
+      if (gCfg.wifiSsid[s].isEmpty() || seen != gCfg.wifiSsid[s]) continue;
+      if (WiFi.RSSI(i) > bestRssi[s]) {
+        bestRssi[s] = WiFi.RSSI(i);
+        bestScan[s] = i;
+      }
+    }
+  }
+
+  bool used[kWifiSlots] = {};
+  for (int pass = 0; pass < kWifiSlots; ++pass) {
+    int pick = -1;
+    for (int s = 0; s < kWifiSlots; ++s) {
+      if (used[s] || bestScan[s] < 0) continue;
+      if (pick < 0 || bestRssi[s] > bestRssi[pick]) pick = s;
+    }
+    if (pick < 0) break;
+    used[pick] = true;
+    WifiCand &c = gCand[gCandCount++];
+    c.slot = pick;
+    c.channel = WiFi.channel(bestScan[pick]);
+    c.rssi = bestRssi[pick];
+    c.seen = true;
+    const uint8_t *found = WiFi.BSSID(bestScan[pick]);
+    if (found) memcpy(c.bssid, found, 6);
+    else c.seen = false;
+  }
+  WiFi.scanDelete();
+
+  // Saved networks that were not in the scan still get a join-by-SSID try.
+  for (int s = 0; s < kWifiSlots; ++s) {
+    if (used[s] || gCfg.wifiSsid[s].isEmpty()) continue;
+    WifiCand &c = gCand[gCandCount++];
+    c.slot = s;
+    c.channel = 0;
+    c.rssi = 0;
+    c.seen = false;
+    memset(c.bssid, 0, sizeof(c.bssid));
+  }
+}
+
+static void connectCandidate() {
   gPhase = PHASE_CONNECT;
   gConnectStarted = millis();
   gRetryAt = 0;
@@ -362,29 +407,44 @@ static void startConnect() {
   stopStaClean();
   applyRadioPolicy();
 
-  const char *ssid = gCfg.wifiSsid.length() ? gCfg.wifiSsid.c_str() : "";
-  if (ssid[0]) {
-    int32_t channel = 0;
-    uint8_t bssid[6] = {0};
-    int rssi = 0;
-    if (pickStrongest24(ssid, &channel, bssid, &rssi)) {
-      gLastRssi = rssi;
-      logf("wifi: best 2.4 GHz bssid ch=%d rssi=%d", (int)channel, rssi);
-      gStaConnecting = true;
-      WiFi.begin(ssid, gCfg.wifiPass.c_str(), channel, bssid);
-    } else {
-      logLine("wifi: scan found no 2.4 GHz BSSID, joining by SSID");
-      gStaConnecting = true;
-      WiFi.begin(ssid, gCfg.wifiPass.c_str());
-    }
-  } else {
+  if (gCandIdx < 0 || gCandIdx >= gCandCount) {
     gStaConnecting = true;
     WiFi.begin();
+    return;
+  }
+
+  const WifiCand &c = gCand[gCandIdx];
+  const char *ssid = gCfg.wifiSsid[c.slot].c_str();
+  const char *pass = gCfg.wifiPass[c.slot].c_str();
+  if (c.seen) {
+    gLastRssi = c.rssi;
+    logf("wifi: slot=%d ssid=%s ch=%d rssi=%d", c.slot + 1, ssid, (int)c.channel, c.rssi);
+    gStaConnecting = true;
+    WiFi.begin(ssid, pass, c.channel, c.bssid);
+  } else {
+    logf("wifi: slot=%d ssid=%s not in scan, joining by SSID", c.slot + 1, ssid);
+    gStaConnecting = true;
+    WiFi.begin(ssid, pass);
   }
   gUi.mode = configWifiEverConnected() ? MODE_NO_WIFI : MODE_CONNECTING;
-  setStatus(configWifiEverConnected() ? "No Wi-Fi" : "Connecting",
-            ssid[0] ? ssid : "saved network");
+  setStatus(configWifiEverConnected() ? "No Wi-Fi" : "Connecting", ssid[0] ? ssid : "saved network");
   logf("wifi: connecting ssid=%s attempt=%d", ssid[0] ? ssid : "(saved)", gWifiFails + 1);
+}
+
+static void startConnect() {
+  portalStop();
+  wifiEventsBegin();
+  gPhase = PHASE_CONNECT;
+  gRetryAt = 0;
+  stopStaClean();
+  applyRadioPolicy();
+  scanKnownNetworks();
+  gCandIdx = 0;
+  if (gCandCount == 0) {
+    enterPortal("Need Wi-Fi SSID");
+    return;
+  }
+  connectCandidate();
 }
 
 static void scheduleRetry(const char *why) {
@@ -393,7 +453,9 @@ static void scheduleRetry(const char *why) {
   gUi.mode = MODE_NO_WIFI;
   char detail[64];
   snprintf(detail, sizeof(detail), "%s, retry in %us", why, (unsigned)((gBackoffMs + 999) / 1000));
-  setStatus(gCfg.wifiSsid.length() ? gCfg.wifiSsid.c_str() : "No Wi-Fi", detail);
+  const char *shown = candidateSsid();
+  if (!shown[0]) shown = configWifiSsidOrEmpty(gCfg, 0);
+  setStatus(shown[0] ? shown : "No Wi-Fi", detail);
   logf("wifi: %s, backoff %u ms", why, (unsigned)gBackoffMs);
   if (gBackoffMs < kBackoffMaxMs) {
     gBackoffMs *= 2;
@@ -425,10 +487,17 @@ static void onWifiUp() {
 }
 
 static void onWifiFail() {
-  gWifiFails++;
   gStaConnecting = false;
+  const char *ssid = candidateSsid();
   logf("wifi: failed ssid=%s status=%d fails=%d",
-       gCfg.wifiSsid.c_str(), (int)WiFi.status(), gWifiFails);
+       ssid[0] ? ssid : "(saved)", (int)WiFi.status(), gWifiFails);
+  if (gCandIdx + 1 < gCandCount) {
+    gCandIdx++;
+    logf("wifi: trying next saved network slot=%d", gCand[gCandIdx].slot + 1);
+    connectCandidate();
+    return;
+  }
+  gWifiFails++;
   // After one successful join, never reopen the portal on a drop.
   if (!configWifiEverConnected() && gWifiFails >= kFirstSetupFailLimit) {
     enterPortal("Wi-Fi failed, setup again");
@@ -504,8 +573,10 @@ void setup() {
   configLoad(gCfg);
   serialCliBegin();
 
-  logf("boot: ssid=%s key=%s",
-       gCfg.wifiSsid.length() ? gCfg.wifiSsid.c_str() : "(unset)",
+  logf("boot: wifi1=%s wifi2=%s wifi3=%s key=%s",
+       gCfg.wifiSsid[0].length() ? gCfg.wifiSsid[0].c_str() : "(unset)",
+       gCfg.wifiSsid[1].length() ? gCfg.wifiSsid[1].c_str() : "(unset)",
+       gCfg.wifiSsid[2].length() ? gCfg.wifiSsid[2].c_str() : "(unset)",
        configHasKey(gCfg) ? "set" : "unset");
 
   gUi.mode = MODE_BOOT;
@@ -557,7 +628,8 @@ void loop() {
     if (WiFi.status() != WL_CONNECTED) {
       if (!gLostWifiAt) gLostWifiAt = millis();
       gUi.mode = MODE_NO_WIFI;
-      setStatus(gCfg.wifiSsid.c_str(), "Wi-Fi lost, retrying");
+      String lost = WiFi.SSID();
+      setStatus(lost.length() ? lost.c_str() : "No Wi-Fi", "Wi-Fi lost, retrying");
       // Give auto-reconnect a moment. Do not begin() while STA is connecting.
       if (!gStaConnecting && millis() - gLostWifiAt > 4000) {
         gWifiFails = 0;

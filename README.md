@@ -48,6 +48,7 @@ Pin map and panel offsets (`offset_x = 35`, colour inversion on) follow LilyGO T
 - Night mode from 23:00 to 07:00 Europe/Rome
 - Short button reactions: wink on A, startled hop on B
 - First-boot captive portal for Wi-Fi, API key, and an optional API base URL
+- Up to 3 saved Wi-Fi networks, joined by strongest 2.4 GHz RSSI
 - USB serial setup at 115200 when the portal is inconvenient
 - TLS with the ESP-IDF certificate bundle
 - HTTP only when the configured base URL starts with `http://`, for the local mock
@@ -121,13 +122,16 @@ On first boot, or after a config reset, the display starts a Wi-Fi access point 
 1. Join that AP from a phone or laptop.
 2. Open `http://192.168.4.1` if the captive page does not appear.
 3. Enter your Wi-Fi SSID and password.
-4. Paste the API key.
-5. Leave the API base URL as `https://api.cursor.com`, or point it at the mock server below.
-6. Save. The board joins Wi-Fi, syncs NTP, and starts polling.
+4. Optionally fill Wi-Fi 2 and Wi-Fi 3. Leave a password blank to keep the stored password for that same SSID. Clear an optional SSID to remove that slot.
+5. Paste the API key.
+6. Leave the API base URL as `https://api.cursor.com`, or point it at the mock server below.
+7. Save. The board joins Wi-Fi, syncs NTP, and starts polling.
 
 Credentials and the API key are stored in NVS. They are never compiled into the firmware, and the key is not printed on serial.
 
-The radio uses country IT, channels 1 to 13, modem sleep off, and the strongest 2.4 GHz BSSID for the saved SSID. After the board has joined that network once, a later drop never reopens the setup portal. It shows the No Wi-Fi screen and retries with backoff from 5 seconds to 60 seconds. The portal opens only for first-time setup, a failed first join, or an explicit reset.
+The board can store up to 3 Wi-Fi networks. Slot 1 uses the original NVS keys `wifi_ssid` and `wifi_pass`, so an application-only update keeps a network saved by earlier firmware. Slots 2 and 3 use `wifi_ssid2`, `wifi_pass2`, `wifi_ssid3`, and `wifi_pass3`.
+
+The radio uses country IT, channels 1 to 13, and modem sleep off. On each connect it scans, keeps only 2.4 GHz results, and joins the saved network with the strongest RSSI, using that network's strongest BSSID. If that join fails, it tries the other saved networks that were seen, strongest first, then any saved SSID that was not in the scan. After a full round fails, it waits with the existing backoff from 5 seconds to 60 seconds and scans again. After the board has joined a network once, a later drop never reopens the setup portal. It shows the No Wi-Fi screen and keeps retrying. The portal opens only for first-time setup, a failed first join, or an explicit reset.
 
 A desk board can sit far enough from the access point that RSSI is around -90 dBm. That weak 2.4 GHz signal is enough to explain brief drops. Move the board closer to the AP, or use the 2.4 GHz radio with a clearer path. The firmware does not treat a weak signal as a setup failure. When the last reading is -80 dBm or weaker, the No Wi-Fi screen shows that RSSI.
 
@@ -143,18 +147,20 @@ or `screen /dev/ttyACM0 115200`. Type a command and press Enter.
 
 | Command | Effect |
 | --- | --- |
-| `set-wifi <ssid><TAB><password>` | Save Wi-Fi. SSID and password are separated by a tab, so an SSID may contain spaces. Example: `set-wifi Home LAN`, then Tab, then the password. An empty password is allowed for an open network: `set-wifi OpenNet`, then Tab. |
+| `set-wifi <ssid><TAB><password>` | Save Wi-Fi slot 1. SSID and password are separated by a tab, so an SSID may contain spaces. Example: `set-wifi Home LAN`, then Tab, then the password. An empty password is allowed for an open network: `set-wifi OpenNet`, then Tab. |
+| `add-wifi <ssid><TAB><password>` | Save the network in the next free slot. If that SSID is already stored, update its password. Fails with `ERR wifi slots full` when all 3 slots are used. |
+| `del-wifi <n>` | Delete slot 1, 2, or 3. Later slots move up so the saved list stays compact. |
 | `set-key <key>` | Save the API key. Keys up to 512 characters are accepted. The reply reports only the length. |
 | `set-url <base_url>` | Optional. Save the API base URL. Send `set-url` alone to restore `https://api.cursor.com`. |
-| `show-config` | Print the SSID, whether a key is set, and the API base URL. The key and Wi-Fi password are never printed. |
+| `show-config` | Print the three Wi-Fi slots, whether a key is set, and the API base URL. SSIDs are shown. The key and Wi-Fi passwords are never printed. |
 | `reset-config` | Clear NVS and reboot into setup. |
 | `reboot` | Restart the board. |
 | `help` | List the commands. |
 
-Values are stored in the same NVS keys the captive portal uses. After `set-wifi`, the board tries to join that network. `show-config` looks like:
+Values are stored in the same NVS keys the captive portal uses. After `set-wifi`, `add-wifi`, or `del-wifi`, the board scans again and joins the strongest saved 2.4 GHz network. `show-config` looks like:
 
 ```text
-OK ssid=Home LAN key=set url=https://api.cursor.com
+OK wifi1=Home LAN wifi2=Office wifi3=(unset) key=set url=https://api.cursor.com
 ```
 
 Serial logs report boot, Wi-Fi state, and HTTP status codes. They never include the API key or the Wi-Fi password.
@@ -265,7 +271,8 @@ The mock uses example names only. It implements `GET /v1/me`, `GET /v1/agents`, 
 - **Wi-Fi connects on the second try.** The firmware disconnects the radio before each new join and does not call `WiFi.begin()` while STA is still connecting.
 - **Wi-Fi drops after a few minutes.** The board stays on the No Wi-Fi screen and keeps retrying, with backoff from 5 seconds to 60 seconds. It does not return to the setup portal after a successful join. Channel 12 and 13 need the IT country setting, which this firmware applies at connect time.
 - **Weak signal.** An RSSI near -90 dBm is a weak 2.4 GHz link and can drop even when the password is correct. The No Wi-Fi screen shows the RSSI when it is -80 dBm or weaker. Move the board closer to the access point.
-- **Dual-band router, same SSID.** The ESP32-S3 uses 2.4 GHz only. The firmware scans and joins the strongest 2.4 GHz BSSID for that SSID.
+- **Dual-band router, same SSID.** The ESP32-S3 uses 2.4 GHz only. The firmware scans saved networks and joins the strongest 2.4 GHz BSSID.
+- **Second or third network.** Use the portal fields, or `add-wifi`. `show-config` lists each slot SSID and never prints a password.
 - **HTTP -1 or HTTP -11 on a run fetch.** These are connection refused and read timeout. The display keeps the last known agent state. The unreachable screen appears only after three failed list polls in a row.
 - **API unreachable.** Check Wi-Fi, the API base URL, and that the key can read Cloud Agents. Serial shows the list HTTP status.
 - **Rate limited.** HTTP 429 shows `Slowing down` and waits for `Retry-After` before polling again.

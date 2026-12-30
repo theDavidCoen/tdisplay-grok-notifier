@@ -9,6 +9,8 @@ extern "C" {
 typedef enum {
   CMD_NONE = 0,
   CMD_SET_WIFI,
+  CMD_ADD_WIFI,
+  CMD_DEL_WIFI,
   CMD_SET_KEY,
   CMD_SET_URL,
   CMD_SHOW_CONFIG,
