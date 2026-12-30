@@ -36,6 +36,8 @@ LilyGO T-Display-S3 v1.2: ESP32-S3R8, 16 MB flash, 8 MB OPI PSRAM, 1.9 inch ST77
 
 Pin map and panel offsets (`offset_x = 35`, colour inversion on) follow LilyGO T-Display-S3 documentation and the common LovyanGFX setup for this board.
 
+The firmware uses landscape rotation 1. In that orientation the USB-C port and both buttons are on the right edge of the display. Button B (GPIO14) is the top button. Button A (BOOT, GPIO0) is the bottom button. The overview screen shows a small `B` at the top right and a small `A` at the bottom right, next to those buttons.
+
 ## Features
 
 - Boot wake-up animation on power-on, before Wi-Fi join
@@ -99,6 +101,8 @@ Night mode uses Europe/Rome local time after NTP sync. While no agent is active,
 Auto-focus: a run that just finished or errored is shown for about 25 seconds, then the display returns to the multiple-agents screen when 2 to 4 agents are active, otherwise to the newest active agent, or to resting idle.
 
 Holding BOOT (GPIO0) across a hardware reset enters the ROM download mode. Clear settings with A+B while the firmware is running, or with `reset-config` on serial.
+
+On the overview screen, `B` is drawn at the top right beside the upper button, and `A` is drawn at the bottom right beside the lower button. The labels stay in the header and footer bands so they do not cover the agent list.
 
 ## Create an API key
 
@@ -286,6 +290,7 @@ lib/notifier_core/      Portable state mapping and serial parser
 src/fonts/              Rasterized Space Grotesk VLW fonts
 docs/                   UI preview images
 tools/mock_api.py       Host mock of the Cloud Agents API
+tools/render_preview.py  Regenerates the UI preview images in docs/
 tools/pio_merge.py      Post-build merged image and NVS-safe update image
 release/                Flashable binaries after `pio run`
 test/                   Host unit tests

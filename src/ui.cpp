@@ -572,6 +572,14 @@ static void drawDetail(const UiModel &m, float t) {
   }
 }
 
+// Rotation 1 puts both buttons on the right edge: GPIO14 (B) at the top,
+// BOOT/GPIO0 (A) at the bottom. Short labels sit in the header and footer bands.
+static void drawButtonHints() {
+  useFont(SpaceGrotesk12w500);
+  textR(316, 12, "B", colDim);
+  textR(316, 158, "A", colDim);
+}
+
 static void drawOverview(const UiModel &m, float t) {
   useFont(SpaceGrotesk14w600);
   textL(10, 13, "Grok Build", colWhite);
@@ -580,7 +588,7 @@ static void drawOverview(const UiModel &m, float t) {
   char hdr[32];
   snprintf(hdr, sizeof(hdr), "%d active · %d error", active, errors);
   useFont(SpaceGrotesk12w500);
-  textR(310, 13, hdr, colGrey);
+  textR(298, 13, hdr, colGrey);
 
   int n = m.snap.count;
   int sel = m.overviewSel;
@@ -622,9 +630,7 @@ static void drawOverview(const UiModel &m, float t) {
     formatElapsed(elapsedSeconds(&a, time(nullptr)), el, sizeof(el));
     textR(307, cy, el, colGrey);
   }
-  useFont(SpaceGrotesk12w500);
-  textL(10, 157, "A  Next", colGrey);
-  textR(310, 157, "B  Open", colGrey);
+  drawButtonHints();
 }
 
 static void drawMessage(const char *title, const char *line2, const char *line3, Accent ac) {

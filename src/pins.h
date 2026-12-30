@@ -24,4 +24,4 @@ static constexpr int PIN_BAT_VOLT = 4;
 
 static constexpr int LCD_W = 320;
 static constexpr int LCD_H = 170;
-static constexpr int LCD_ROTATION = 1;  // landscape, USB-C on the left
+static constexpr int LCD_ROTATION = 1;  // landscape, USB-C and buttons on the right
