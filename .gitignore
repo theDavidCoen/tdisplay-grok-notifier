@@ -1,0 +1,11 @@
+.pio/
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+src/fonts/_ttf/
+tools/fonts/_ttf/
+compile_commands.json
+*.elf

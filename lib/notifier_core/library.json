@@ -1,0 +1,5 @@
+{
+  "name": "notifier_core",
+  "version": "1.0.0",
+  "description": "Portable agent state mapping for the Grok Build desk notifier"
+}
