@@ -1,6 +1,6 @@
 #pragma once
 
-// LilyGO T-Display-S3 v1.2 — official pin map
+// LilyGO T-Display-S3 v1.2 official pin map
 // https://github.com/Xinyuan-LilyGO/T-Display-S3
 
 static constexpr int PIN_LCD_BL = 38;

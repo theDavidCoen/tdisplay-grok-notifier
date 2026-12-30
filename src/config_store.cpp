@@ -41,8 +41,11 @@ void configSave(const DeviceConfig &cfg) {
   while (base.endsWith("/")) base.remove(base.length() - 1);
   p.putString("api_base", base);
   if (cfg.wifiSsid.length()) {
+    String oldSsid = p.getString("wifi_ssid", "");
+    String oldPass = p.getString("wifi_pass", "");
     p.putString("wifi_ssid", cfg.wifiSsid);
     p.putString("wifi_pass", cfg.wifiPass);
+    if (oldSsid != cfg.wifiSsid || oldPass != cfg.wifiPass) p.putBool("wifi_ok", false);
   }
   p.end();
 }
@@ -50,8 +53,11 @@ void configSave(const DeviceConfig &cfg) {
 void configSaveWifi(const String &ssid, const String &pass) {
   Preferences p;
   p.begin(kNs, false);
+  String oldSsid = p.getString("wifi_ssid", "");
+  String oldPass = p.getString("wifi_pass", "");
   p.putString("wifi_ssid", ssid);
   p.putString("wifi_pass", pass);
+  if (oldSsid != ssid || oldPass != pass) p.putBool("wifi_ok", false);
   p.end();
 }
 
@@ -80,3 +86,25 @@ void configClear() {
 
 bool configHasKey(const DeviceConfig &cfg) { return cfg.apiKey.length() >= 8; }
 bool configHasWifi(const DeviceConfig &cfg) { return cfg.wifiSsid.length() > 0; }
+
+bool configWifiEverConnected() {
+  Preferences p;
+  p.begin(kNs, true);
+  bool ok = p.getBool("wifi_ok", false);
+  p.end();
+  return ok;
+}
+
+void configMarkWifiConnected() {
+  Preferences p;
+  p.begin(kNs, false);
+  p.putBool("wifi_ok", true);
+  p.end();
+}
+
+void configClearWifiConnected() {
+  Preferences p;
+  p.begin(kNs, false);
+  p.putBool("wifi_ok", false);
+  p.end();
+}

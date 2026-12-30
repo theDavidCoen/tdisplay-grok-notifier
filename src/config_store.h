@@ -23,4 +23,7 @@ void configSaveUrl(const String &url);
 void configClear();
 bool configHasKey(const DeviceConfig &cfg);
 bool configHasWifi(const DeviceConfig &cfg);
+bool configWifiEverConnected();
+void configMarkWifiConnected();
+void configClearWifiConnected();
 String configTrimSecret(const String &in);

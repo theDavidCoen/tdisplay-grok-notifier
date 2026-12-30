@@ -1,54 +1,75 @@
-# Grok Build notifier — LilyGO T-Display-S3
+# tdisplay-grok-notifier
 
-Desk firmware for a **LilyGO T-Display-S3 v1.2** (ESP32-S3R8, 16 MB flash, 8 MB OPI PSRAM, 1.9" ST7789 170×320 on the 8-bit i80 bus). The panel runs in **landscape 320×170** and shows live Grok Build cloud-agent state from the Cloud Agents API v1.
+[![CI](https://github.com/theDavidCoen/tdisplay-grok-notifier/actions/workflows/ci.yml/badge.svg)](https://github.com/theDavidCoen/tdisplay-grok-notifier/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-The board has no microphone or speaker. This project replaces whatever was previously flashed (for example NerdMiner V2).
+Desk firmware for a **LilyGO T-Display-S3 v1.2**. The panel runs in landscape 320x170 and shows live Grok Build cloud-agent state from the Cloud Agents API.
+
+The board has no microphone or speaker. This project is an independent notifier. It is not affiliated with xAI, SpaceXSI, or LilyGO.
+
+## Preview
+
+The images below use example agent names and repositories.
+
+![UI contact sheet](docs/contact-sheet.png)
+
+![Running agent](docs/running.gif)
+
+![Multi-agent overview](docs/overview.gif)
 
 ## Hardware
+
+LilyGO T-Display-S3 v1.2: ESP32-S3R8, 16 MB flash, 8 MB OPI PSRAM, 1.9 inch ST7789 170x320 on the 8-bit i80 bus.
 
 | Function | GPIO |
 | --- | --- |
 | LCD power enable (drive HIGH) | 15 |
 | Backlight | 38 |
 | LCD RST / CS / DC / WR / RD | 5 / 6 / 7 / 8 / 9 |
-| LCD D0–D7 | 39, 40, 41, 42, 45, 46, 47, 48 |
+| LCD D0-D7 | 39, 40, 41, 42, 45, 46, 47, 48 |
 | Button A (BOOT) | 0 |
 | Button B | 14 |
 
-Pin map and panel offsets (`offset_x = 35`, colour inversion on) follow LilyGO’s T-Display-S3 documentation and the common LovyanGFX setup for this board.
+Pin map and panel offsets (`offset_x = 35`, colour inversion on) follow LilyGO T-Display-S3 documentation and the common LovyanGFX setup for this board.
 
-## What it shows
+## Features
 
-- **Idle** — clock (Europe/Rome), date, “no active agents”
-- **CREATING / RUNNING / WAITING_FOR_BACKGROUND_WORK / FINISHED / ERROR / CANCELLED / EXPIRED** — animated face plus agent name, repo, elapsed time
-- **Overview** — up to four agents at a glance, with A/B hints
-- Clear status screens for **no Wi-Fi**, **invalid key (401/403)**, and **API unreachable**
-- First-boot **captive portal** for Wi-Fi, API key, and optional custom API base URL
+- Idle clock for Europe/Rome, date, and "no active agents"
+- Animated face for CREATING, RUNNING, WAITING_FOR_BACKGROUND_WORK, FINISHED, ERROR, CANCELLED, and EXPIRED
+- Agent name, repository, and elapsed time
+- Overview of up to four agents
+- Status screens for no Wi-Fi, invalid key (401/403), and API unreachable
+- First-boot captive portal for Wi-Fi, API key, and an optional API base URL
+- USB serial setup at 115200 when the portal is inconvenient
+- TLS with the ESP-IDF certificate bundle
+- HTTP only when the configured base URL starts with `http://`, for the local mock
 
-The UI follows the approved 320×170 contact sheet: dark background, Space Grotesk-derived smooth fonts, round avatar on the left, details on the right.
+The display stays on the last good agent state when a single detail or run request fails. "API unreachable" appears only after three consecutive failed polls of the agent list.
 
-## Controls
+## Buttons
 
 | Input | Action |
 | --- | --- |
-| **A** (GPIO0) short | Next agent; after the last agent, open overview. In overview, move the selection. |
-| **B** (GPIO14) short | On a detail screen, open overview. In overview, open the selected agent. |
-| **B** long (~0.8 s) | Dim or wake the backlight |
-| **A+B** held 3 s | Clear saved settings and restart into setup. The screen counts down while both buttons are held. |
-| **A** held 8 s | Same config reset, using only the BOOT button. The screen counts down after 2 s. |
+| A (GPIO0) short | Next agent. After the last agent, open overview. In overview, move the selection. |
+| B (GPIO14) short | On a detail screen, open overview. In overview, open the selected agent. |
+| B long (about 0.8 s) | Dim or wake the backlight |
+| A+B held 3 s | Clear saved settings and restart into setup. The screen counts down while both buttons are held. |
+| A held 8 s | Same config reset, using only the BOOT button. The screen counts down after 2 s. |
 
-Auto-focus: a run that just **finished** or **errored** is shown for about 25 seconds, then the display returns to the newest active agent, or to idle.
+Auto-focus: a run that just finished or errored is shown for about 25 seconds, then the display returns to the newest active agent, or to idle.
+
+Holding BOOT (GPIO0) across a hardware reset enters the ROM download mode. Clear settings with A+B while the firmware is running, or with `reset-config` on serial.
 
 ## Create an API key
 
-1. Open the Grok Build dashboard → **API Keys**.
-2. Create a **user API key** (or a service-account key) with permission to read Cloud Agents.
+1. Open the Grok Build dashboard and go to API Keys.
+2. Create a key of type **Grok Build** with permission to read Cloud Agents.
 3. Copy the secret immediately. It is shown once.
-4. The firmware sends `Authorization: Bearer <key>`. The API also accepts Basic auth with the key as the username.
+4. The firmware sends `Authorization: Bearer <key>`.
 
-Docs: [Cloud Agents API endpoints](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints) and the [API overview](https://docs.grok.com/build/agents-window/api). Default base URL: `https://api.cursor.com`.
+Default API base URL: `https://api.cursor.com`.
 
-The firmware polls about every 12 seconds, backs off on HTTP 429 using `Retry-After`, and only fetches run records for recently active agents.
+The firmware polls the agent list about every 15 seconds, backs off on HTTP 429 using `Retry-After`, and fetches run records only for active or recently changed agents. Requests share one TLS connection and are spaced out. A detail or run timeout keeps the previous state.
 
 ## First-time setup
 
@@ -61,17 +82,13 @@ On first boot, or after a config reset, the display starts a Wi-Fi access point 
 5. Leave the API base URL as `https://api.cursor.com`, or point it at the mock server below.
 6. Save. The board joins Wi-Fi, syncs NTP, and starts polling.
 
-Credentials and the API key are stored in NVS (`Preferences`). They are never compiled into the firmware and the key is not printed on serial.
+Credentials and the API key are stored in NVS. They are never compiled into the firmware, and the key is not printed on serial.
 
-If Wi-Fi fails after a save, the board retries, shows the SSID and retry count, then returns to the setup portal after three failures.
-
-TLS uses the ESP-IDF certificate bundle (`WiFiClientSecure::setCACertBundle`). HTTP is allowed only when the configured base URL starts with `http://` (for the local mock).
+The radio uses country IT, channels 1 to 13, modem sleep off, and the strongest 2.4 GHz BSSID for the saved SSID. After the board has joined that network once, a later drop never reopens the setup portal. It shows the No Wi-Fi screen and retries with backoff from 5 seconds to 60 seconds. The portal opens only for first-time setup, a failed first join, or an explicit reset.
 
 ## USB serial setup
 
 The same settings can be written from a PC over the USB-Serial/JTAG port at **115200**. Commands are one line each. Every command replies with `OK ...` or `ERR ...`.
-
-Open the port, for example:
 
 ```bash
 pio device monitor -b 115200
@@ -81,9 +98,9 @@ or `screen /dev/ttyACM0 115200`. Type a command and press Enter.
 
 | Command | Effect |
 | --- | --- |
-| `set-wifi <ssid><TAB><password>` | Save Wi-Fi. SSID and password are separated by a **tab**, so an SSID may contain spaces. Example: `set-wifi Home LAN` then Tab then the password. An empty password is allowed for an open network: `set-wifi OpenNet` then Tab. |
+| `set-wifi <ssid><TAB><password>` | Save Wi-Fi. SSID and password are separated by a tab, so an SSID may contain spaces. Example: `set-wifi Home LAN`, then Tab, then the password. An empty password is allowed for an open network: `set-wifi OpenNet`, then Tab. |
 | `set-key <key>` | Save the API key. Keys up to 512 characters are accepted. The reply reports only the length. |
-| `set-url <base_url>` | Optional. Save the API base URL. Omit the URL, or send `set-url` alone, to restore `https://api.cursor.com`. |
+| `set-url <base_url>` | Optional. Save the API base URL. Send `set-url` alone to restore `https://api.cursor.com`. |
 | `show-config` | Print the SSID, whether a key is set, and the API base URL. The key and Wi-Fi password are never printed. |
 | `reset-config` | Clear NVS and reboot into setup. |
 | `reboot` | Restart the board. |
@@ -97,17 +114,17 @@ OK ssid=Home LAN key=set url=https://api.cursor.com
 
 Serial logs report boot, Wi-Fi state, and HTTP status codes. They never include the API key or the Wi-Fi password.
 
-## Build
+## Build with PlatformIO
 
 ```bash
 python3 -m pip install platformio
-cd <this-repo>
+cd tdisplay-grok-notifier
 pio run
 ```
 
 The default environment is `lilygo-t-display-s3` (16 MB flash, OPI PSRAM, USB CDC on boot).
 
-Host tests for the state-mapping logic and the serial command parser:
+Host tests for state mapping and the serial command parser:
 
 ```bash
 ./tools/run_host_tests.sh
@@ -119,9 +136,9 @@ Regenerate fonts (optional):
 python3 tools/gen_fonts.py --ttf tools/fonts/SpaceGrotesk-Variable.ttf --out src/fonts
 ```
 
-Space Grotesk is licensed under the SIL Open Font License; see `tools/fonts/OFL.txt`.
+Space Grotesk is licensed under the SIL Open Font License. See `tools/fonts/OFL.txt`.
 
-## Flash on Linux
+## Flashing
 
 Install esptool (`python3 -m pip install esptool`) and make sure your user can open the serial port:
 
@@ -129,7 +146,7 @@ Install esptool (`python3 -m pip install esptool`) and make sure your user can o
 sudo usermod -aG dialout,uucp "$USER"
 ```
 
-Log out and back in after changing groups. `dialout` is the usual Debian/Ubuntu group; some distributions use `uucp`.
+Log out and back in after changing groups. `dialout` is the usual Debian/Ubuntu group. Some distributions use `uucp`.
 
 ### Download mode
 
@@ -141,7 +158,7 @@ The board enumerates as a USB serial device, typically `/dev/ttyACM0`.
 
 ### Single merged image (recommended)
 
-`release/firmware-merged.bin` is written for `0x0`:
+`release/firmware-merged.bin` is written at `0x0`:
 
 ```bash
 esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
@@ -167,29 +184,48 @@ pio run -t upload
 pio device monitor
 ```
 
-## Mock API (no real agents)
+## Mock API
 
 ```bash
 python3 tools/mock_api.py --host 0.0.0.0 --port 8787
 ```
 
-In the captive portal, or with `set-url`, set the API base URL to `http://<your-pc-lan-ip>:8787`. Any non-empty key works; the key `bad` returns 401 so you can check the invalid-key screen.
+In the captive portal, or with `set-url`, set the API base URL to `http://<your-pc-lan-ip>:8787`. Any non-empty key works. The key `bad` returns 401 so you can check the invalid-key screen.
 
-The mock implements `GET /v1/me`, `GET /v1/agents`, `GET /v1/agents/{id}`, and `GET /v1/agents/{id}/runs/{runId}` with the field names from the public v1 docs (`items`, `latestRunId`, run `status`, `durationMs`, `repos[].url`, `git.branches[].repoUrl`).
+The mock uses example names only. It implements `GET /v1/me`, `GET /v1/agents`, `GET /v1/agents/{id}`, and `GET /v1/agents/{id}/runs/{runId}` with the field names from the public v1 docs (`items`, `latestRunId`, run `status`, `durationMs`, `repos[].url`, `git.branches[].repoUrl`).
+
+## Troubleshooting
+
+- **No serial output.** Use the USB-Serial/JTAG port at 115200. After a reset, wait for `Grok Build notifier boot` or `Grok Build notifier ready`.
+- **Wi-Fi connects on the second try.** The firmware disconnects the radio before each new join and does not call `WiFi.begin()` while STA is still connecting.
+- **Wi-Fi drops after a few minutes.** The board stays on the No Wi-Fi screen and keeps retrying. It does not return to the setup portal after a successful join. Channel 12 and 13 need the IT country setting, which this firmware applies at connect time.
+- **Dual-band router, same SSID.** The ESP32-S3 uses 2.4 GHz only. The firmware scans and joins the strongest 2.4 GHz BSSID for that SSID.
+- **HTTP -1 or HTTP -11 on a run fetch.** These are connection refused and read timeout. The display keeps the last known agent state. The unreachable screen appears only after three failed list polls in a row.
+- **API unreachable.** Check Wi-Fi, the API base URL, and that the key can read Cloud Agents. Serial shows the list HTTP status.
+- **Invalid key.** Create a new Grok Build key and save it with the portal or `set-key`.
+- **Portal does not appear.** Hold A+B for 3 seconds, or send `reset-config`, then join `GrokBuild-XXXX`.
+- **Image is upside down.** Change `LCD_ROTATION` in `src/pins.h` from `1` to `3`.
 
 ## Project layout
 
 ```
 platformio.ini          PlatformIO env for T-Display-S3
-src/                    Firmware (display, UI, poller, portal)
-lib/notifier_core/      Portable state mapping
+src/                    Firmware (display, UI, poller, portal, serial)
+lib/notifier_core/      Portable state mapping and serial parser
 src/fonts/              Rasterized Space Grotesk VLW fonts
+docs/                   UI preview images
 tools/mock_api.py       Host mock of the Cloud Agents API
 tools/pio_merge.py      Post-build merged image
 release/                Flashable binaries after `pio run`
 test/                   Host unit tests
 ```
 
-## Unverified on hardware
+## License
 
-This tree is built in CI/cloud without the physical T-Display-S3 attached. Display rotation, colour order, button polarity, captive-portal join, A+B reset, and USB serial provisioning should be confirmed on the device. If the image is upside down, change `LCD_ROTATION` in `src/pins.h` from `1` to `3`. Holding BOOT (GPIO0) across a hardware reset still enters the ROM download mode, so clear settings with A+B while the firmware is running, or with `reset-config` on serial.
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
+
+Copyright (c) 2026 David Coen.
+
+## Disclaimer
+
+tdisplay-grok-notifier is an independent project. It is not affiliated with, endorsed by, or sponsored by xAI, SpaceXSI, or LilyGO. Product names are used only to describe the hardware and the API this firmware talks to.

@@ -1,4 +1,4 @@
-Import("env")  # type: ignore  # noqa: F821  — provided by PlatformIO
+Import("env")  # type: ignore  # noqa: F821  provided by PlatformIO
 
 import os
 import shutil

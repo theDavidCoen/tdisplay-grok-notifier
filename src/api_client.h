@@ -12,7 +12,8 @@ enum ApiResult {
   API_FORBIDDEN,
   API_RATE_LIMITED,
   API_UNREACHABLE,
-  API_BAD_PAYLOAD
+  API_BAD_PAYLOAD,
+  API_TRANSIENT
 };
 
 struct ApiSnapshot {

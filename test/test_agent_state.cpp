@@ -42,13 +42,13 @@ int main() {
   expect(strcmp(buf, "1:02:03") == 0, "elapsed h:mm:ss");
 
   char repo[80];
-  shortRepo("https://github.com/theDavidCoen/SensorLens", repo, sizeof(repo));
-  expect(strcmp(repo, "theDavidCoen/SensorLens") == 0, "short repo https");
-  shortRepo("github.com/theDavidCoen/BasicWallet", repo, sizeof(repo));
-  expect(strcmp(repo, "theDavidCoen/BasicWallet") == 0, "short repo host");
+  shortRepo("https://github.com/example/sensor-demo", repo, sizeof(repo));
+  expect(strcmp(repo, "example/sensor-demo") == 0, "short repo https");
+  shortRepo("github.com/example/wallet-demo", repo, sizeof(repo));
+  expect(strcmp(repo, "example/wallet-demo") == 0, "short repo host");
 
   char l1[48], l2[48];
-  splitAgentName("BasicWallet · QA round 2", l1, sizeof(l1), l2, sizeof(l2));
+  splitAgentName("Wallet demo · QA round 2", l1, sizeof(l1), l2, sizeof(l2));
   expect(strcmp(l2, "QA round 2") == 0, "split detail");
 
   AgentView agents[3];

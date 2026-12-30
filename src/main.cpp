@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
+#include <string.h>
 #include <time.h>
 
 #include "agent_state.h"
@@ -36,16 +38,23 @@ static float gAnimT = 0;
 static AppPhase gPhase = PHASE_PORTAL;
 static int gWifiFails = 0;
 static uint32_t gConnectStarted = 0;
-static uint32_t gFailHoldUntil = 0;
+static uint32_t gRetryAt = 0;
+static uint32_t gBackoffMs = 5000;
 static uint32_t gLostWifiAt = 0;
 static bool gPollerStarted = false;
 static bool gNtpStarted = false;
+static bool gWifiEventsReady = false;
+static volatile bool gStaConnecting = false;
+static volatile bool gStaGotIp = false;
+static volatile bool gStaDisconnected = false;
 static char gApName[24];
 static bool gSerialAnnounced = false;
 
 static const char *kTz = "CET-1CEST,M3.5.0,M10.5.0/3";
 static const uint32_t kConnectTimeoutMs = 20000;
-static const int kWifiFailLimit = 3;
+static const int kFirstSetupFailLimit = 3;
+static const uint32_t kBackoffMinMs = 5000;
+static const uint32_t kBackoffMaxMs = 60000;
 
 static void updateClock() {
   time_t now = time(nullptr);
@@ -99,14 +108,19 @@ static void pollTask(void *) {
     ApiSnapshot snap;
     ApiResult r = apiPoll(snap);
     snap.result = r;
-    if (gLock && xSemaphoreTake(gLock, pdMS_TO_TICKS(200)) == pdTRUE) {
-      gSnap = snap;
-      gSnapReady = true;
-      xSemaphoreGive(gLock);
+    // A single list miss, or a run/detail timeout, must not replace the last good screen.
+    if (r != API_TRANSIENT) {
+      if (gLock && xSemaphoreTake(gLock, pdMS_TO_TICKS(200)) == pdTRUE) {
+        gSnap = snap;
+        gSnapReady = true;
+        xSemaphoreGive(gLock);
+      }
     }
-    uint32_t waitMs = 12000;
+    uint32_t waitMs = 15000;
     if (r == API_RATE_LIMITED && snap.retryAfterSec) waitMs = snap.retryAfterSec * 1000;
-    if (r == API_NO_WIFI || r == API_UNREACHABLE) waitMs = 8000;
+    if (r == API_NO_WIFI) waitMs = 8000;
+    if (r == API_TRANSIENT) waitMs = 15000;
+    if (r == API_UNREACHABLE) waitMs = 15000;
     if (r == API_UNAUTHORIZED || r == API_FORBIDDEN) waitMs = 20000;
     vTaskDelay(pdMS_TO_TICKS(waitMs));
   }
@@ -119,7 +133,7 @@ static void ensurePoller() {
   }
   apiBegin(gCfg);
   gLock = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(pollTask, "poll", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(pollTask, "poll", 16384, nullptr, 1, nullptr, 0);
   gPollerStarted = true;
 }
 
@@ -148,30 +162,152 @@ static void enterPortal(const char *hint) {
   logf("portal: started %s", gApName);
 }
 
+static void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+  switch (event) {
+    case ARDUINO_EVENT_WIFI_STA_START:
+      logLine("wifi: sta start");
+      break;
+    case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+      gStaConnecting = true;
+      logf("wifi: associated ch=%u", (unsigned)info.wifi_sta_connected.channel);
+      break;
+    case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+      gStaGotIp = true;
+      gStaConnecting = false;
+      gStaDisconnected = false;
+      break;
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      gStaConnecting = false;
+      gStaGotIp = false;
+      gStaDisconnected = true;
+      logf("wifi: disconnected reason=%u", (unsigned)info.wifi_sta_disconnected.reason);
+      break;
+    default:
+      break;
+  }
+}
+
+static void wifiEventsBegin() {
+  if (gWifiEventsReady) return;
+  WiFi.onEvent(onWifiEvent);
+  gWifiEventsReady = true;
+}
+
+static void applyRadioPolicy() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  wifi_country_t country = {};
+  memcpy(country.cc, "IT", 3);
+  country.schan = 1;
+  country.nchan = 13;
+  country.max_tx_power = 20;
+  country.policy = WIFI_COUNTRY_POLICY_MANUAL;
+  esp_err_t err = esp_wifi_set_country(&country);
+  logf("wifi: country IT channels 1-13 err=%d", (int)err);
+  WiFi.setAutoReconnect(true);
+}
+
+static void stopStaClean() {
+  // disconnect(true) turns the radio off so the next begin() is not racing a connect.
+  WiFi.setAutoReconnect(false);
+  gStaConnecting = false;
+  WiFi.disconnect(true);
+  uint32_t start = millis();
+  while (millis() - start < 1200) {
+    wl_status_t st = WiFi.status();
+    if (!gStaConnecting &&
+        (st == WL_IDLE_STATUS || st == WL_DISCONNECTED || st == WL_NO_SSID_AVAIL ||
+         st == WL_CONNECT_FAILED || st == WL_STOPPED)) {
+      break;
+    }
+    delay(40);
+  }
+  delay(150);
+}
+
+static bool pickStrongest24(const char *ssid, int32_t *channel, uint8_t bssid[6], int *rssi) {
+  int n = WiFi.scanNetworks(false, true);
+  int best = -1;
+  int bestRssi = -127;
+  for (int i = 0; i < n; ++i) {
+    if (WiFi.SSID(i) != ssid) continue;
+    int ch = WiFi.channel(i);
+    if (ch < 1 || ch > 13) continue;  // ESP32-S3 is 2.4 GHz only
+    if (WiFi.RSSI(i) > bestRssi) {
+      bestRssi = WiFi.RSSI(i);
+      best = i;
+    }
+  }
+  if (best < 0) {
+    WiFi.scanDelete();
+    return false;
+  }
+  *channel = WiFi.channel(best);
+  *rssi = bestRssi;
+  const uint8_t *found = WiFi.BSSID(best);
+  if (found) memcpy(bssid, found, 6);
+  WiFi.scanDelete();
+  return found != nullptr;
+}
+
 static void startConnect() {
   portalStop();
+  wifiEventsBegin();
   gPhase = PHASE_CONNECT;
   gConnectStarted = millis();
-  gFailHoldUntil = 0;
+  gRetryAt = 0;
   gLostWifiAt = 0;
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
+  gStaGotIp = false;
+  gStaDisconnected = false;
+
+  stopStaClean();
+  applyRadioPolicy();
+
   const char *ssid = gCfg.wifiSsid.length() ? gCfg.wifiSsid.c_str() : "";
   if (ssid[0]) {
-    WiFi.begin(ssid, gCfg.wifiPass.c_str());
+    int32_t channel = 0;
+    uint8_t bssid[6] = {0};
+    int rssi = 0;
+    if (pickStrongest24(ssid, &channel, bssid, &rssi)) {
+      logf("wifi: best 2.4 GHz bssid ch=%d rssi=%d", (int)channel, rssi);
+      gStaConnecting = true;
+      WiFi.begin(ssid, gCfg.wifiPass.c_str(), channel, bssid);
+    } else {
+      logLine("wifi: scan found no 2.4 GHz BSSID, joining by SSID");
+      gStaConnecting = true;
+      WiFi.begin(ssid, gCfg.wifiPass.c_str());
+    }
   } else {
+    gStaConnecting = true;
     WiFi.begin();
   }
-  gUi.mode = MODE_CONNECTING;
-  char line[48];
-  snprintf(line, sizeof(line), "Connecting");
-  setStatus(line, ssid[0] ? ssid : "saved network");
+  gUi.mode = configWifiEverConnected() ? MODE_NO_WIFI : MODE_CONNECTING;
+  setStatus(configWifiEverConnected() ? "No Wi-Fi" : "Connecting",
+            ssid[0] ? ssid : "saved network");
   logf("wifi: connecting ssid=%s attempt=%d", ssid[0] ? ssid : "(saved)", gWifiFails + 1);
+}
+
+static void scheduleRetry(const char *why) {
+  gPhase = PHASE_CONNECT;
+  gRetryAt = millis() + gBackoffMs;
+  gUi.mode = MODE_NO_WIFI;
+  char detail[64];
+  snprintf(detail, sizeof(detail), "%s, retry in %us", why, (unsigned)((gBackoffMs + 999) / 1000));
+  setStatus(gCfg.wifiSsid.length() ? gCfg.wifiSsid.c_str() : "No Wi-Fi", detail);
+  logf("wifi: %s, backoff %u ms", why, (unsigned)gBackoffMs);
+  if (gBackoffMs < kBackoffMaxMs) {
+    gBackoffMs *= 2;
+    if (gBackoffMs > kBackoffMaxMs) gBackoffMs = kBackoffMaxMs;
+  }
 }
 
 static void onWifiUp() {
   gWifiFails = 0;
   gLostWifiAt = 0;
+  gBackoffMs = kBackoffMinMs;
+  gRetryAt = 0;
+  gStaConnecting = false;
+  configMarkWifiConnected();
   gPhase = PHASE_RUN;
   logf("wifi: connected ssid=%s ip=%s", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
   if (!gNtpStarted) {
@@ -190,18 +326,15 @@ static void onWifiUp() {
 
 static void onWifiFail() {
   gWifiFails++;
+  gStaConnecting = false;
   logf("wifi: failed ssid=%s status=%d fails=%d",
        gCfg.wifiSsid.c_str(), (int)WiFi.status(), gWifiFails);
-  if (gWifiFails >= kWifiFailLimit) {
+  // After one successful join, never reopen the portal on a drop.
+  if (!configWifiEverConnected() && gWifiFails >= kFirstSetupFailLimit) {
     enterPortal("Wi-Fi failed, setup again");
     return;
   }
-  gPhase = PHASE_CONNECT;
-  gFailHoldUntil = millis() + 1500;
-  gUi.mode = MODE_NO_WIFI;
-  char detail[64];
-  snprintf(detail, sizeof(detail), "Failed, retry %d/%d", gWifiFails + 1, kWifiFailLimit);
-  setStatus(gCfg.wifiSsid.length() ? gCfg.wifiSsid.c_str() : "No Wi-Fi", detail);
+  scheduleRetry("No Wi-Fi");
 }
 
 static void clearConfigAndRestart() {
@@ -299,6 +432,7 @@ void setup() {
   uiRender(gUi, 0);
 
   WiFi.persistent(true);
+  wifiEventsBegin();
   if (!configHasWifi(gCfg)) {
     enterPortal("Join this AP or use USB serial");
   } else {
@@ -323,23 +457,25 @@ void loop() {
       }
     }
   } else if (gPhase == PHASE_CONNECT) {
-    if (gFailHoldUntil) {
+    if (gRetryAt) {
       gUi.mode = MODE_NO_WIFI;
-      if ((int32_t)(millis() - gFailHoldUntil) >= 0) startConnect();
-    } else if (WiFi.status() == WL_CONNECTED) {
+      if ((int32_t)(millis() - gRetryAt) >= 0) startConnect();
+    } else if (WiFi.status() == WL_CONNECTED || gStaGotIp) {
       onWifiUp();
     } else if (millis() - gConnectStarted >= kConnectTimeoutMs) {
       onWifiFail();
     } else {
-      gUi.mode = MODE_CONNECTING;
+      gUi.mode = configWifiEverConnected() ? MODE_NO_WIFI : MODE_CONNECTING;
     }
   } else {
     if (WiFi.status() != WL_CONNECTED) {
       if (!gLostWifiAt) gLostWifiAt = millis();
       gUi.mode = MODE_NO_WIFI;
       setStatus(gCfg.wifiSsid.c_str(), "Wi-Fi lost, retrying");
-      if (millis() - gLostWifiAt > 8000) {
-        startConnect();
+      // Give auto-reconnect a moment. Do not begin() while STA is connecting.
+      if (!gStaConnecting && millis() - gLostWifiAt > 4000) {
+        gWifiFails = 0;
+        scheduleRetry("Wi-Fi lost");
       }
     } else {
       gLostWifiAt = 0;
@@ -354,7 +490,7 @@ void loop() {
         setStatus("No API key", "Portal or serial set-key");
       } else if (gUi.snap.result == API_UNAUTHORIZED || gUi.snap.result == API_FORBIDDEN) {
         gUi.mode = MODE_BAD_KEY;
-        setStatus("Invalid key", "401/403 — set-key or portal");
+        setStatus("Invalid key", "401/403, set-key or portal");
       } else if (gUi.snap.result == API_UNREACHABLE || gUi.snap.result == API_BAD_PAYLOAD) {
         gUi.mode = MODE_UNREACHABLE;
         setStatus("", gUi.snap.detail);

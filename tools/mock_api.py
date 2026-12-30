@@ -44,32 +44,32 @@ def build_state(elapsed: float) -> dict:
     agents = [
         {
             "id": "bc-00000000-0000-0000-0000-000000000001",
-            "name": "BasicWallet · QA round 2",
-            "repo": "https://github.com/theDavidCoen/BasicWallet",
+            "name": "Wallet demo · QA round 2",
+            "repo": "https://github.com/example/wallet-demo",
             "run": "run-00000000-0000-0000-0000-000000000001",
             "status": run_cycle[phase % 3],  # stays active-ish
             "created": t0,
         },
         {
             "id": "bc-00000000-0000-0000-0000-000000000002",
-            "name": "SensorLens · plan review",
-            "repo": "https://github.com/theDavidCoen/SensorLens",
+            "name": "Sensor demo · plan review",
+            "repo": "https://github.com/example/sensor-demo",
             "run": "run-00000000-0000-0000-0000-000000000002",
             "status": "CREATING" if phase < 2 else "RUNNING",
             "created": t0 + timedelta(minutes=2),
         },
         {
             "id": "bc-00000000-0000-0000-0000-000000000003",
-            "name": "BasicWallet · integration tests",
-            "repo": "https://github.com/theDavidCoen/BasicWallet",
+            "name": "Wallet demo · integration tests",
+            "repo": "https://github.com/example/wallet-demo",
             "run": "run-00000000-0000-0000-0000-000000000003",
             "status": "WAITING_FOR_BACKGROUND_WORK",
             "created": t0 + timedelta(minutes=1),
         },
         {
             "id": "bc-00000000-0000-0000-0000-000000000004",
-            "name": "SensorLens · build check",
-            "repo": "https://github.com/theDavidCoen/SensorLens",
+            "name": "Sensor demo · build check",
+            "repo": "https://github.com/example/sensor-demo",
             "run": "run-00000000-0000-0000-0000-000000000004",
             "status": "ERROR" if phase >= 3 else "RUNNING",
             "created": t0 + timedelta(minutes=3),
@@ -149,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                         "env": {"type": "cloud"},
                         "url": "https://cursor.com/agents/" + a["id"],
                         "createdAt": iso(a["created"]),
-                        "updatedAt": iso(datetime.now(timezone.utc)),
+                        "updatedAt": iso(a["created"] + timedelta(seconds=int((time.time() - START) // 8) * 8)),
                         "latestRunId": a["run"],
                     }
                 )
@@ -174,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
                             "autoCreatePR": False,
                             "url": "https://cursor.com/agents/" + a["id"],
                             "createdAt": iso(a["created"]),
-                            "updatedAt": iso(datetime.now(timezone.utc)),
+                            "updatedAt": iso(a["created"] + timedelta(seconds=int((time.time() - START) // 8) * 8)),
                             "latestRunId": a["run"],
                         },
                     )
