@@ -35,11 +35,14 @@ def merge_firmware(source, target, env):
     partitions = os.path.join(build_dir, "partitions.bin")
     firmware = os.path.join(build_dir, "firmware.bin")
     merged = os.path.join(release_dir, "firmware-merged.bin")
+    update_hex = os.path.join(release_dir, "firmware-update.hex")
+    update_bin = os.path.join(release_dir, "firmware-update.bin")
 
     for src, name in (
         (bootloader, "bootloader.bin"),
         (partitions, "partitions.bin"),
         (firmware, "firmware.bin"),
+        (firmware, "firmware-update.bin"),
     ):
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(release_dir, name))
@@ -81,6 +84,16 @@ def merge_firmware(source, target, env):
     subprocess.check_call(cmd)
     shutil.copy2(merged, os.path.join(build_dir, "firmware-merged.bin"))
     print("Wrote", merged)
+
+    # Intel HEX keeps address gaps, so flashing it does not write 0xFF over NVS
+    # at 0x9000. The raw merged image pads that gap and erases saved config.
+    hex_cmd = list(cmd)
+    hex_cmd[hex_cmd.index("-o") + 1] = update_hex
+    hex_cmd.extend(["--format", "hex"])
+    print("Merging update image:", " ".join(hex_cmd))
+    subprocess.check_call(hex_cmd)
+    print("Wrote", update_hex)
+    print("Wrote", update_bin)
 
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", merge_firmware)

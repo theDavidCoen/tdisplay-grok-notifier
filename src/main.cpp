@@ -34,6 +34,19 @@ static char gPrevId[12][48];
 static bool gDimmed = false;
 static uint32_t gLastFrame = 0;
 static float gAnimT = 0;
+static int gLastRssi = 0;
+static uint32_t gNightWakeUntil = 0;
+static uint32_t gUnreachSince = 0;
+static uint32_t gRateUntil = 0;
+static uint32_t gMultiAt = 0;
+static bool gWasMulti = false;
+static int gPrevActive = -1;
+static UiMode gPrevMode = MODE_BOOT;
+static UiReaction gReact = REACT_NONE;
+static uint32_t gReactStart = 0;
+static uint32_t gReactUntil = 0;
+static int gPendingNav = 0;  // 1 = A, 2 = B
+static uint8_t gBrightness = 180;
 
 static AppPhase gPhase = PHASE_PORTAL;
 static int gWifiFails = 0;
@@ -67,6 +80,92 @@ static void updateClock() {
     strlcpy(gUi.clockHm, "--:--", sizeof(gUi.clockHm));
     strlcpy(gUi.dateLine, "", sizeof(gUi.dateLine));
   }
+}
+
+static bool nightHours() {
+  time_t now = time(nullptr);
+  struct tm tm;
+  localtime_r(&now, &tm);
+  if (tm.tm_year <= 120) return false;
+  return tm.tm_hour >= 23 || tm.tm_hour < 7;
+}
+
+static void wakeNight() { gNightWakeUntil = millis() + 45000; }
+
+static void applyBrightness(bool night, bool nightIdle) {
+  uint8_t bright = 180;
+  if (gDimmed) {
+    bright = 12;
+  } else if (night) {
+    bright = nightIdle ? 10 : 56;
+  }
+  if (bright != gBrightness) {
+    gBrightness = bright;
+    uiSetBrightness(bright);
+  }
+}
+
+static void navigateA() {
+  gManual = true;
+  gManualUntil = millis() + 60000;
+  int n = gUi.snap.count;
+  if (gUi.multi && !gOverview) {
+    gFocus = 0;
+    for (int i = 0; i < n; ++i) {
+      const AgentView &a = gUi.snap.agents[i];
+      if (runIsActive(a.runStatus) ||
+          (a.agentStatus == AGENT_ACTIVE && !runIsTerminal(a.runStatus))) {
+        gFocus = i;
+        break;
+      }
+    }
+    gOverview = false;
+    return;
+  }
+  if (!gOverview) {
+    if (n <= 0) {
+      gOverview = true;
+    } else if (gFocus < 0) {
+      gOverview = true;
+      gOverviewSel = 0;
+    } else if (gFocus + 1 < n) {
+      gFocus++;
+    } else {
+      gOverview = true;
+      gOverviewSel = 0;
+    }
+  } else if (n > 0) {
+    gOverviewSel = (gOverviewSel + 1) % n;
+  }
+}
+
+static void navigateB() {
+  gManual = true;
+  gManualUntil = millis() + 60000;
+  if (gOverview) {
+    gFocus = gOverviewSel;
+    gOverview = false;
+  } else {
+    gOverview = true;
+    gOverviewSel = gFocus >= 0 ? gFocus : 0;
+  }
+}
+
+static void startReaction(UiReaction reaction, int nav) {
+  wakeNight();
+  gReact = reaction;
+  gReactStart = millis();
+  gReactUntil = millis() + (reaction == REACT_HOP ? 1300 : 1200);
+  gPendingNav = nav;
+}
+
+static void finishReactionIfDue() {
+  if (!gPendingNav) return;
+  if ((int32_t)(millis() - gReactUntil) < 0) return;
+  if (gPendingNav == 1) navigateA();
+  else if (gPendingNav == 2) navigateB();
+  gPendingNav = 0;
+  gReact = REACT_NONE;
 }
 
 static void applyFocus(const ApiSnapshot &snap) {
@@ -269,6 +368,7 @@ static void startConnect() {
     uint8_t bssid[6] = {0};
     int rssi = 0;
     if (pickStrongest24(ssid, &channel, bssid, &rssi)) {
+      gLastRssi = rssi;
       logf("wifi: best 2.4 GHz bssid ch=%d rssi=%d", (int)channel, rssi);
       gStaConnecting = true;
       WiFi.begin(ssid, gCfg.wifiPass.c_str(), channel, bssid);
@@ -368,40 +468,20 @@ static void handleButtons() {
     clearConfigAndRestart();
     return;
   }
-  if (gPhase != PHASE_RUN) return;
-
   if (ev == BTN_B_LONG) {
+    wakeNight();
     gDimmed = !gDimmed;
-    uiSetBrightness(gDimmed ? 12 : 180);
-  } else if (ev == BTN_A_SHORT) {
-    gManual = true;
-    gManualUntil = millis() + 60000;
-    int n = gUi.snap.count;
-    if (!gOverview) {
-      if (n <= 0) {
-        gOverview = true;
-      } else if (gFocus < 0) {
-        gOverview = true;
-        gOverviewSel = 0;
-      } else if (gFocus + 1 < n) {
-        gFocus++;
-      } else {
-        gOverview = true;
-        gOverviewSel = 0;
-      }
-    } else {
-      if (n > 0) gOverviewSel = (gOverviewSel + 1) % n;
-    }
+    gBrightness = 0;
+    applyBrightness(nightHours(), gUi.nightIdle);
+    return;
+  }
+  if (gPhase != PHASE_RUN) return;
+  if (gPendingNav) return;
+
+  if (ev == BTN_A_SHORT) {
+    startReaction(REACT_WINK, 1);
   } else if (ev == BTN_B_SHORT) {
-    gManual = true;
-    gManualUntil = millis() + 60000;
-    if (gOverview) {
-      gFocus = gOverviewSel;
-      gOverview = false;
-    } else {
-      gOverview = true;
-      gOverviewSel = gFocus >= 0 ? gFocus : 0;
-    }
+    startReaction(REACT_HOP, 2);
   }
 }
 
@@ -429,7 +509,12 @@ void setup() {
        configHasKey(gCfg) ? "set" : "unset");
 
   gUi.mode = MODE_BOOT;
-  uiRender(gUi, 0);
+  uint32_t bootStarted = millis();
+  while (millis() - bootStarted < 3600) {
+    gUi.bootT = (millis() - bootStarted) / 1000.f;
+    uiRender(gUi, gUi.bootT);
+    delay(50);
+  }
 
   WiFi.persistent(true);
   wifiEventsBegin();
@@ -444,6 +529,7 @@ void loop() {
   announceSerialIfNeeded();
   handleSerial();
   handleButtons();
+  finishReactionIfDue();
 
   if (gPhase == PHASE_PORTAL) {
     gUi.mode = MODE_PORTAL;
@@ -483,6 +569,10 @@ void loop() {
         gUi.snap = gSnap;
         gSnapReady = false;
         xSemaphoreGive(gLock);
+        if (gUi.snap.result == API_RATE_LIMITED) {
+          uint32_t waitSec = gUi.snap.retryAfterSec ? gUi.snap.retryAfterSec : 15;
+          gRateUntil = millis() + waitSec * 1000UL;
+        }
         applyFocus(gUi.snap);
       }
       if (!configHasKey(gCfg)) {
@@ -491,6 +581,8 @@ void loop() {
       } else if (gUi.snap.result == API_UNAUTHORIZED || gUi.snap.result == API_FORBIDDEN) {
         gUi.mode = MODE_BAD_KEY;
         setStatus("Invalid key", "401/403, set-key or portal");
+      } else if (gUi.snap.result == API_RATE_LIMITED) {
+        gUi.mode = MODE_RATE_LIMITED;
       } else if (gUi.snap.result == API_UNREACHABLE || gUi.snap.result == API_BAD_PAYLOAD) {
         gUi.mode = MODE_UNREACHABLE;
         setStatus("", gUi.snap.detail);
@@ -500,6 +592,59 @@ void loop() {
         gUi.mode = MODE_LIVE;
       }
     }
+  }
+
+  if (WiFi.status() == WL_CONNECTED) gLastRssi = WiFi.RSSI();
+  gUi.wifiRssi = gLastRssi;
+
+  if (gUi.mode == MODE_RATE_LIMITED) {
+    int left = 0;
+    if (gRateUntil) {
+      int32_t ms = (int32_t)(gRateUntil - millis());
+      left = ms > 0 ? (int)((ms + 999) / 1000) : 0;
+    }
+    gUi.retrySec = left;
+  } else {
+    gRateUntil = 0;
+  }
+
+  if (gUi.mode == MODE_UNREACHABLE) {
+    if (!gUnreachSince) gUnreachSince = millis();
+    int left = 15 - (int)((millis() - gUnreachSince) / 1000);
+    if (left < 0) {
+      gUnreachSince = millis();
+      left = 15;
+    }
+    gUi.retrySec = left;
+  } else {
+    gUnreachSince = 0;
+  }
+
+  bool night = nightHours();
+  int active = countActive(gUi.snap.agents, gUi.snap.count);
+  bool spot = gSpotIdx >= 0 && time(nullptr) < gSpotUntil;
+  bool multi = gUi.mode == MODE_LIVE && !gOverview && !gManual && !spot && active >= 2 && active <= 4;
+  if (multi && !gWasMulti) gMultiAt = millis();
+  gWasMulti = multi;
+  gUi.multi = multi;
+  gUi.multiT = multi ? (millis() - gMultiAt) / 1000.f : 0;
+
+  if (gUi.mode != gPrevMode || active != gPrevActive) {
+    if (gPrevMode != MODE_BOOT) wakeNight();
+    gPrevMode = gUi.mode;
+    gPrevActive = active;
+  }
+  bool woken = gNightWakeUntil && (int32_t)(millis() - gNightWakeUntil) < 0;
+  gUi.nightIdle = night && !woken && gUi.mode == MODE_LIVE && !gOverview && active == 0 &&
+                  (gFocus < 0 || gUi.snap.count == 0);
+  applyBrightness(night, gUi.nightIdle);
+
+  if (gReact != REACT_NONE && gPendingNav) {
+    gUi.reaction = gReact;
+    gUi.reactionT = (millis() - gReactStart) / 1000.f;
+  } else {
+    gUi.reaction = REACT_NONE;
+    gUi.reactionT = 0;
   }
 
   gUi.focusIndex = gFocus;

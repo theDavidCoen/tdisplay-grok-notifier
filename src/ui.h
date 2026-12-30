@@ -12,7 +12,14 @@ enum UiMode {
   MODE_NO_WIFI,
   MODE_BAD_KEY,
   MODE_UNREACHABLE,
+  MODE_RATE_LIMITED,
   MODE_LIVE
+};
+
+enum UiReaction {
+  REACT_NONE = 0,
+  REACT_WINK,
+  REACT_HOP
 };
 
 struct UiModel {
@@ -29,6 +36,14 @@ struct UiModel {
   char clockHm[8];
   char dateLine[20];
   int resetCountdown;
+  int retrySec;
+  int wifiRssi;       // 0 unknown, otherwise dBm
+  bool nightIdle;
+  bool multi;
+  float multiT;
+  float bootT;
+  UiReaction reaction;
+  float reactionT;
 };
 
 void uiBegin();
